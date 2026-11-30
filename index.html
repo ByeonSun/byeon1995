@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>환율 동향</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1b1f24;
+    --muted: #5f6b7a;
+    --border: #e1e5ea;
+    --accent: #2f6fde;
+    --accent-fill: rgba(47, 111, 222, 0.12);
+    --accent-text: #ffffff;
+    --up: #d33a3a;
+    --down: #2563d6;
+    --grid: #e9ecf0;
+    --avg: #8a94a3;
+    --tip-bg: #1b1f24;
+    --tip-text: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --surface: #1a1e24;
+      --text: #e8ebef;
+      --muted: #9aa5b3;
+      --border: #2c323b;
+      --accent: #6b9cff;
+      --accent-fill: rgba(107, 156, 255, 0.16);
+      --accent-text: #0d1117;
+      --up: #ff6b6b;
+      --down: #6ea2ff;
+      --grid: #262c34;
+      --avg: #7d8796;
+      --tip-bg: #e8ebef;
+      --tip-text: #111418;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    line-height: 1.5;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+  h1 { font-size: 1.6rem; margin: 0; }
+  .base-date { color: var(--muted); font-size: 0.9rem; }
+
+  .btn-group { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+  .btn-group button {
+    font: inherit; font-size: 0.92rem;
+    padding: 6px 14px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    cursor: pointer;
+  }
+  .btn-group button[aria-pressed="true"], .btn-group button[aria-selected="true"] {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600;
+  }
+  .btn-group button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .status {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 32px 16px; text-align: center; color: var(--muted);
+  }
+  .status button {
+    margin-top: 12px; font: inherit; padding: 6px 18px; border-radius: 8px;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text); cursor: pointer;
+  }
+
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+  .card .label { color: var(--muted); font-size: 0.82rem; }
+  .card .value { font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .card .sub { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .up { color: var(--up) !important; }
+  .down { color: var(--down) !important; }
+
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+  .chart-wrap { position: relative; width: 100%; }
+  .chart-wrap svg { display: block; width: 100%; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .chart-wrap text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 16px; vertical-align: middle; margin-right: 4px; }
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 2;
+    background: var(--tip-bg); color: var(--tip-text);
+    padding: 6px 10px; border-radius: 8px; font-size: 0.8rem; line-height: 1.4;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .tooltip b { font-size: 0.95rem; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
+  tr:last-child td { border-bottom: none; }
+
+  section { margin-top: 20px; }
+  .note { color: var(--muted); font-size: 0.82rem; margin-top: 24px; }
+  .note a { color: var(--accent); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>환율 동향</h1>
+    <span class="base-date" id="baseDate"></span>
+  </header>
+
+  <div class="btn-group" role="tablist" aria-label="통화 선택" id="currencyTabs"></div>
+
+  <div class="status" id="status" role="status" aria-live="polite">
+    <div id="statusText">환율 데이터를 불러오는 중…</div>
+    <button type="button" id="retryBtn" hidden>다시 시도</button>
+  </div>
+
+  <div id="content" hidden>
+    <div class="status" id="noData" hidden>이 통화는 데이터 없음</div>
+    <div id="dataArea">
+      <h2 id="pairTitle"></h2>
+      <div class="cards" id="cards"></div>
+
+      <section>
+        <div class="btn-group" role="group" aria-label="기간 선택" id="periodBtns"></div>
+        <div class="panel">
+          <div class="chart-wrap" id="chartWrap">
+            <svg id="chart" role="img" aria-label="환율 추이 그래프"></svg>
+            <div class="tooltip" id="tooltip" hidden></div>
+          </div>
+          <div class="legend">
+            <span><i style="border-top:2px solid var(--accent)"></i>환율</span>
+            <span><i style="border-top:1.5px dashed var(--avg)"></i>기간 평균</span>
+            <span><i style="height:8px;width:8px;border-radius:50%;background:var(--up)"></i>최고</span>
+            <span><i style="height:8px;width:8px;border-radius:50%;background:var(--down)"></i>최저</span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>최근 10영업일</h2>
+        <div class="panel">
+          <table>
+            <thead><tr><th>날짜</th><th>환율 (원)</th><th>전일 대비</th></tr></thead>
+            <tbody id="recentBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <p class="note">
+    유럽중앙은행(ECB) 기준환율을 원화로 환산한 참고용 값이며, 은행 고시 환율·실제 거래 환율과 다를 수 있습니다.
+    영업일(유럽 기준) 일별 값이며 주말·휴일은 값이 없습니다.<br>
+    출처: <a href="https://frankfurter.dev/" target="_blank" rel="noopener">Frankfurter API</a> (European Central Bank 기준환율)
+  </p>
+</main>
+
+<script src="fx.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const TIMEOUT_MS = 10000;
+
+  const state = { series: null, currency: 'USD', period: Fx.DEFAULT_PERIOD };
+  let chartModel = null; // 툴팁용: 현재 그래프의 좌표 정보
+
+  const currencyOf = (code) => Fx.CURRENCIES.find((c) => c.code === code);
+  const periodOf = (id) => Fx.PERIODS.find((p) => p.id === id);
+  const dirClass = (diff) => ({ 1: 'up', '-1': 'down', 0: '' })[Fx.direction(diff)];
+  const arrow = (diff) => ({ 1: '▲ ', '-1': '▼ ', 0: '' })[Fx.direction(diff)];
+  const fmtDate = (iso) => iso.replace(/-/g, '.');
+
+  /* ---------- 버튼 ---------- */
+
+  function buildButtons() {
+    const tabs = $('currencyTabs');
+    for (const c of Fx.CURRENCIES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.dataset.code = c.code;
+      b.textContent = c.label;
+      b.addEventListener('click', () => { state.currency = c.code; render(); });
+      tabs.appendChild(b);
+    }
+    const periods = $('periodBtns');
+    for (const p of Fx.PERIODS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.id = p.id;
+      b.textContent = p.label;
+      b.addEventListener('click', () => { state.period = p.id; render(); });
+      periods.appendChild(b);
+    }
+    $('retryBtn').addEventListener('click', load);
+  }
+
+  function syncButtons() {
+    for (const b of $('currencyTabs').children) b.setAttribute('aria-selected', String(b.dataset.code === state.currency));
+    for (const b of $('periodBtns').children) b.setAttribute('aria-pressed', String(b.dataset.id === state.period));
+  }
+
+  /* ---------- 데이터 불러오기 ---------- */
+
+  function showStatus(text, canRetry) {
+    $('status').hidden = false;
+    $('statusText').textContent = text;
+    $('retryBtn').hidden = !canRetry;
+    $('content').hidden = true;
+  }
+
+  async function load() {
+    showStatus('환율 데이터를 불러오는 중…', false);
+    $('baseDate').textContent = '';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(Fx.buildUrl(Fx.toLocalISO(new Date())), { signal: controller.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      state.series = Fx.parseRates(json);
+      $('status').hidden = true;
+      $('content').hidden = false;
+      render();
+    } catch (err) {
+      const reason = err.name === 'AbortError'
+        ? '응답이 10초 안에 오지 않았습니다.'
+        : err.message === '응답 형식 오류'
+          ? '받은 데이터의 형식이 올바르지 않습니다.'
+          : '네트워크 연결 또는 서버 상태를 확인해 주세요.';
+      showStatus('환율 데이터를 불러오지 못했습니다. ' + reason, true);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* ---------- 화면 그리기 ---------- */
+
+  function render() {
+    syncButtons();
+    if (!state.series) return;
+    const cur = currencyOf(state.currency);
+    const all = state.series[cur.code];
+    const period = periodOf(state.period);
+
+    if (all.length === 0) {
+      $('noData').hidden = false;
+      $('noData').textContent = `${cur.name}(${cur.code}) 데이터 없음`;
+      $('dataArea').hidden = true;
+      $('baseDate').textContent = '';
+      return;
+    }
+    $('noData').hidden = true;
+    $('dataArea').hidden = false;
+
+    const points = Fx.sliceByPeriod(all, period.months);
+    const s = Fx.summarize(points, all);
+    $('baseDate').textContent = '기준일 ' + fmtDate(s.last.date);
+    $('pairTitle').textContent = `${cur.name} → 원화 (${cur.unit === 100 ? '100' : '1'} ${cur.code}당 원)`;
+    renderCards(s, period, points.length);
+    renderChart(points, s, period);
+    renderRecent(all);
+  }
+
+  function changeHtml(ch) {
+    if (!ch) return '<span>—</span>';
+    return `<span class="${dirClass(ch.diff)}">${arrow(ch.diff)}${Fx.formatSigned(ch.diff)} (${Fx.formatPct(ch.pct)})</span>`;
+  }
+
+  function renderCards(s, period, count) {
+    const card = (label, value, sub, cls) =>
+      `<div class="card"><div class="label">${label}</div><div class="value ${cls || ''}">${value}</div><div class="sub">${sub}</div></div>`;
+    const pc = s.periodChange;
+    $('cards').innerHTML = [
+      card('현재 환율', Fx.formatRate(s.last.value), '전일 대비 ' + changeHtml(s.dayChange)),
+      card(`기간 변화 (${period.label})`, pc ? arrow(pc.diff) + Fx.formatPct(pc.pct) : '—',
+        pc ? `${Fx.formatSigned(pc.diff)}원 · ${fmtDate(s.first.date)}부터` : '비교할 값 부족', pc ? dirClass(pc.diff) : ''),
+      card(`기간 최고 (${period.label})`, Fx.formatRate(s.max.value), fmtDate(s.max.date)),
+      card(`기간 최저 (${period.label})`, Fx.formatRate(s.min.value), fmtDate(s.min.date)),
+      card(`기간 평균 (${period.label})`, Fx.formatRate(s.avg), `${count.toLocaleString('ko-KR')}영업일 기준`),
+    ].join('');
+  }
+
+  function renderRecent(all) {
+    $('recentBody').innerHTML = Fx.recentRows(all, 10).map((r) =>
+      `<tr><td>${fmtDate(r.date)}</td><td>${Fx.formatRate(r.value)}</td><td>${changeHtml(r.change)}</td></tr>`
+    ).join('');
+  }
+
+  /* ---------- SVG 그래프 ---------- */
+
+  const dayMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(SVG_NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function decimalsFor(step) {
+    for (let d = 0; d <= 3; d++) {
+      const v = step * Math.pow(10, d);
+      if (Math.abs(v - Math.round(v)) < 1e-6) return d;
+    }
+    return 3;
+  }
+
+  function renderChart(points, s, period) {
+    const svg = $('chart');
+    const wrap = $('chartWrap');
+    hideTooltip();
+    svg.textContent = '';
+    const W = Math.max(wrap.clientWidth, 200);
+    const H = Math.round(Math.min(380, Math.max(220, W * 0.48)));
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('height', H);
+
+    const ax = Fx.yAxis(s.min.value, s.max.value);
+    const dec = decimalsFor(ax.step);
+    const yLabels = ax.ticks.map((t) => t.toLocaleString('ko-KR', { minimumFractionDigits: dec, maximumFractionDigits: dec }));
+    const longest = Math.max(...yLabels.map((t) => t.length));
+    const m = { top: 12, right: 14, bottom: 28, left: Math.max(36, longest * 7 + 10) };
+    const pw = W - m.left - m.right;
+    const ph = H - m.top - m.bottom;
+
+    const firstDate = points[0].date;
+    const lastDate = points[points.length - 1].date;
+    const t0 = dayMs(firstDate);
+    const t1 = dayMs(lastDate);
+    const xOf = (iso) => (t1 === t0 ? m.left + pw / 2 : m.left + ((dayMs(iso) - t0) / (t1 - t0)) * pw);
+    const yOf = (v) => m.top + (1 - (v - ax.lo) / (ax.hi - ax.lo)) * ph;
+
+    // y축 격자·라벨
+    const grid = el('g', {}, svg);
+    ax.ticks.forEach((t, i) => {
+      const y = yOf(t);
+      el('line', { x1: m.left, x2: W - m.right, y1: y, y2: y, stroke: 'var(--grid)', 'stroke-width': 1 }, grid);
+      const tx = el('text', { x: m.left - 6, y: y + 4, 'text-anchor': 'end' }, grid);
+      tx.textContent = yLabels[i];
+    });
+
+    // x축 라벨 (겹치면 건너뜀)
+    let lastX = -Infinity;
+    for (const tk of Fx.xTicks(firstDate, lastDate, period.months)) {
+      const x = xOf(tk.date);
+      if (x - lastX < 52 || x > W - m.right - 14) continue;
+      el('line', { x1: x, x2: x, y1: m.top + ph, y2: m.top + ph + 4, stroke: 'var(--avg)' }, grid);
+      const tx = el('text', { x, y: H - 8, 'text-anchor': 'middle' }, grid);
+      tx.textContent = tk.label;
+      lastX = x;
+    }
+    el('line', { x1: m.left, x2: W - m.right, y1: m.top + ph, y2: m.top + ph, stroke: 'var(--border)' }, grid);
+
+    const xy = points.map((p) => [xOf(p.date), yOf(p.value)]);
+    if (points.length === 1) {
+      el('circle', { cx: xy[0][0], cy: xy[0][1], r: 4, fill: 'var(--accent)' }, svg);
+    } else {
+      const line = xy.map(([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1)).join('');
+      const base = (m.top + ph).toFixed(1);
+      el('path', { d: `${line}L${xy[xy.length - 1][0].toFixed(1)} ${base}L${xy[0][0].toFixed(1)} ${base}Z`, fill: 'var(--accent-fill)' }, svg);
+      el('path', { d: line, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+    }
+
+    // 기간 평균 점선
+    const ya = yOf(s.avg);
+    el('line', { x1: m.left, x2: W - m.right, y1: ya, y2: ya, stroke: 'var(--avg)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }, svg);
+
+    // 최고·최저 점
+    if (points.length > 1) {
+      el('circle', { cx: xOf(s.max.date), cy: yOf(s.max.value), r: 4.5, fill: 'var(--up)', stroke: 'var(--surface)', 'stroke-width': 1.5 }, svg);
+      el('circle', { cx: xOf(s.min.date), cy: yOf(s.min.value), r: 4.5, fill: 'var(--down)', stroke: 'var(--surface)', 'stroke-width': 1.5 }, svg);
+    }
+
+    // 툴팁용 보조 요소
+    const cursor = el('g', { visibility: 'hidden' }, svg);
+    el('line', { y1: m.top, y2: m.top + ph, stroke: 'var(--muted)', 'stroke-width': 1 }, cursor);
+    el('circle', { r: 4.5, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2 }, cursor);
+    el('rect', { x: m.left, y: m.top, width: pw, height: ph, fill: 'transparent', class: 'hit' }, svg);
+
+    chartModel = { points, xy, cursor, first: points[0].value, W, m, pw };
+    svg.setAttribute('aria-label', `${state.currency} 환율 ${period.label} 추이: ${fmtDate(firstDate)}부터 ${fmtDate(lastDate)}까지, ` +
+      `최고 ${Fx.formatRate(s.max.value)}원, 최저 ${Fx.formatRate(s.min.value)}원`);
+  }
+
+  /* ---------- 툴팁 ---------- */
+
+  function nearestIndex(x) {
+    const xy = chartModel.xy;
+    let lo = 0;
+    let hi = xy.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xy[mid][0] < x) lo = mid + 1; else hi = mid;
+    }
+    if (lo > 0 && Math.abs(xy[lo - 1][0] - x) <= Math.abs(xy[lo][0] - x)) lo -= 1;
+    return lo;
+  }
+
+  function showTooltipAt(clientX) {
+    if (!chartModel) return;
+    const svg = $('chart');
+    const rect = svg.getBoundingClientRect();
+    const scale = chartModel.W / rect.width;
+    const x = (clientX - rect.left) * scale;
+    const i = nearestIndex(x);
+    const p = chartModel.points[i];
+    const [px, py] = chartModel.xy[i];
+    const [line, dot] = chartModel.cursor.children;
+    line.setAttribute('x1', px); line.setAttribute('x2', px);
+    dot.setAttribute('cx', px); dot.setAttribute('cy', py);
+    chartModel.cursor.setAttribute('visibility', 'visible');
+
+    const pct = ((p.value - chartModel.first) / chartModel.first) * 100;
+    const tip = $('tooltip');
+    tip.innerHTML = `${fmtDate(p.date)}<br><b>${Fx.formatRate(p.value)}원</b><br>` +
+      `<span>기간 첫 값 대비 ${Fx.formatPct(pct)}</span>`;
+    tip.hidden = false;
+    const wrapW = $('chartWrap').clientWidth;
+    const left = px / scale;
+    const top = py / scale;
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    let tx = left + 12;
+    if (tx + tw > wrapW) tx = left - tw - 12;
+    if (tx < 0) tx = Math.max(0, Math.min(wrapW - tw, left - tw / 2));
+    let ty = top - th - 10;
+    if (ty < 0) ty = top + 12;
+    tip.style.left = tx + 'px';
+    tip.style.top = ty + 'px';
+  }
+
+  function hideTooltip() {
+    $('tooltip').hidden = true;
+    if (chartModel) chartModel.cursor.setAttribute('visibility', 'hidden');
+  }
+
+  function bindChartEvents() {
+    const svg = $('chart');
+    svg.addEventListener('pointermove', (e) => showTooltipAt(e.clientX));
+    svg.addEventListener('pointerdown', (e) => showTooltipAt(e.clientX));
+    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideTooltip(); });
+    // 터치: 그래프 밖을 누르면 닫는다
+    document.addEventListener('pointerdown', (e) => { if (!svg.contains(e.target)) hideTooltip(); });
+
+    // 창 크기 변경 시 다시 그리기
+    let lastWidth = 0;
+    let raf = 0;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0].contentRect.width);
+      if (w === lastWidth) return;
+      lastWidth = w;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { if (state.series && !$('content').hidden) render(); });
+    });
+    ro.observe($('chartWrap'));
+  }
+
+  buildButtons();
+  syncButtons();
+  bindChartEvents();
+  load();
+})();
+</script>
+</body>
+</html>
